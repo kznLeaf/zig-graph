@@ -291,7 +291,7 @@ pub fn DirectedGraph(
 
             // We could pre-allocate some space here and assume we'll visit
             // the full graph or something. Keeping it simple for now.
-            const stack = std.ArrayList(u64).init(self.allocator);
+            const stack = std.ArrayList(u64).empty;
             const visited = std.AutoHashMap(u64, void).init(self.allocator);
 
             return DFSIterator{
@@ -443,14 +443,15 @@ test "clone" {
 }
 
 test "cycles and strongly connected components" {
+    const allocator = testing.allocator;
     const gtype = DirectedGraph([]const u8, std.hash_map.StringContext);
-    var g = gtype.init(testing.allocator);
+    var g = gtype.init(allocator);
     defer g.deinit();
 
     // Add some nodes
     try g.add("A");
     var alone = g.stronglyConnectedComponents();
-    defer alone.deinit();
+    defer alone.deinit(allocator);
     const value = g.lookup(alone.list.items[0].items[0]);
     try testing.expectEqual(value.?, "A");
 
@@ -458,7 +459,7 @@ test "cycles and strongly connected components" {
     try g.add("B");
     try g.addEdge("A", "B", 1);
     var sccs = g.stronglyConnectedComponents();
-    defer sccs.deinit();
+    defer sccs.deinit(allocator);
     try testing.expect(sccs.count() == 2);
     try testing.expect(g.cycles() == null);
 
@@ -488,7 +489,7 @@ test "dfs" {
 
     // DFS from A should only reach A
     {
-        var list = std.ArrayList([]const u8).init(testing.allocator);
+        var list = std.ArrayList([]const u8).empty;
         defer list.deinit();
         var iter = try g.dfsIterator("A");
         defer iter.deinit();

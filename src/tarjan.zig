@@ -18,6 +18,11 @@ pub const StronglyConnectedComponents = struct {
     /// list will also be deinit-ed.
     list: List,
 
+    /// An ArrayList containing no elements.
+    pub const empty: Self = .{
+        .list = .empty,
+    };
+
     /// Iterator is used to iterate through the strongly connected components.
     pub const Iterator = struct {
         list: *const List,
@@ -35,17 +40,16 @@ pub const StronglyConnectedComponents = struct {
         }
     };
 
-    pub fn init(allocator: Allocator) Self {
-        return Self{
-            .list = List.init(allocator),
-        };
-    }
-
-    pub fn deinit(self: *Self) void {
+    pub fn deinit(self: *Self, allocator: Allocator) void {
         for (self.list.items) |v| {
-            v.deinit();
+            // FIXME: src/tarjan.zig:45:14: note: T = array_list.Aligned(u64,null)
+            // src/tarjan.zig:45:14: note: cast discards const qualifier
+            // /opt/homebrew/Cellar/zig/0.17.1/lib/zig/std/array_list.zig:690:29: note: parameter type declared here
+            //        pub fn deinit(self: *Self, gpa: Allocator) void {
+            //                            ^~~~~
+            v.deinit(allocator);
         }
-        self.list.deinit();
+        self.list.deinit(allocator);
     }
 
     /// Iterate over all the strongly connected components
@@ -66,8 +70,8 @@ pub fn stronglyConnectedComponents(
     g: anytype,
 ) StronglyConnectedComponents {
     var acc = sccAcc.init(allocator);
-    defer acc.deinit();
-    var result = StronglyConnectedComponents.init(allocator);
+    defer acc.deinit(allocator);
+    var result = StronglyConnectedComponents.empty;
 
     var iter = g.values.keyIterator();
     while (iter.next()) |h| {
@@ -87,7 +91,7 @@ fn stronglyConnectedStep(
     current: u64,
 ) u32 {
     // TODO(mitchellh): I don't like this unreachable here.
-    const idx = acc.visit(current) catch unreachable;
+    const idx = acc.visit(current, allocator) catch unreachable;
     var minIdx = idx;
 
     var iter = g.adjOut.getPtr(current).?.keyIterator();
@@ -116,7 +120,7 @@ fn stronglyConnectedStep(
             }
         }
 
-        result.list.append(scc) catch unreachable;
+        result.list.append(allocator, scc) catch unreachable;
     }
 
     return minIdx;
@@ -142,21 +146,21 @@ pub const sccAcc = struct {
         return Self{
             .next = 1,
             .map = MapType.init(allocator),
-            .stack = StackType.init(allocator),
+            .stack = StackType.empty,
         };
     }
 
-    pub fn deinit(self: *Self) void {
+    pub fn deinit(self: *Self, allocator: Allocator) void {
         self.map.deinit();
-        self.stack.deinit();
+        self.stack.deinit(allocator);
         self.* = undefined;
     }
 
-    pub fn visit(self: *Self, v: u64) !Size {
+    pub fn visit(self: *Self, v: u64, allocator: Allocator) !Size {
         const idx = self.next;
         try self.map.put(v, idx);
         self.next += 1;
-        try self.stack.append(v);
+        try self.stack.append(v, allocator);
         return idx;
     }
 
@@ -176,8 +180,9 @@ pub const sccAcc = struct {
 };
 
 test "sccAcc" {
+    const allocator = testing.allocator;
     var acc = sccAcc.init(testing.allocator);
-    defer acc.deinit();
+    defer acc.deinit(allocator);
 
     // should start at nothing
     try testing.expect(acc.next == 1);
@@ -193,17 +198,18 @@ test "sccAcc" {
 }
 
 test "StronglyConnectedComponents" {
-    var sccs = StronglyConnectedComponents.init(testing.allocator);
-    defer sccs.deinit();
+    const allocator = testing.allocator;
+    var sccs = StronglyConnectedComponents.empty;
+    defer sccs.deinit(allocator);
 
     // Initially empty
     try testing.expect(sccs.count() == 0);
 
     // Build our entries
-    var entries = StronglyConnectedComponents.Entry.init(testing.allocator);
-    try entries.append(1);
-    try entries.append(2);
-    try entries.append(3);
+    var entries = StronglyConnectedComponents.Entry.empty;
+    try entries.append(allocator, 1);
+    try entries.append(allocator, 2);
+    try entries.append(allocator, 3);
     try sccs.list.append(entries);
 
     // Should have one
